@@ -1,8 +1,13 @@
 import argparse
 import csv
+import datetime
+import html
+import http.server
 import random
+import re
 import shutil
 import subprocess
+import webbrowser
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -149,13 +154,99 @@ def tuerchen_loeschen():
     strava_claus(f"{geloescht} Türchen wurden vernichtet!")
 
 
+UI_PORT = 3000
+
+UI_HTML_DATEI = BASE_DIR / "ui.html"
+
+
+def bestimme_tag(day_arg):
+    """Ermittelt das anzuzeigende Türchen: --day gewinnt, sonst der aktuelle Dezember-Tag."""
+    if day_arg is not None:
+        return max(1, min(24, day_arg)), None
+    heute = datetime.date.today()
+    if heute.month == 12 and 1 <= heute.day <= 24:
+        return heute.day, None
+    return 1, (
+        "Heute ist kein Türchen-Tag (1.–24. Dezember) –\n"
+        "du bekommst vorab Türchen 1 zu sehen!"
+    )
+
+
+def tuerchen_inhalt(tag):
+    """Liefert den ASCII-Block aus tuerchen/<tag>.md oder None, falls die Datei fehlt."""
+    datei = TUERCHEN_DIR / f"{tag}.md"
+    if not datei.is_file():
+        return None
+    text = datei.read_text(encoding="utf-8")
+    match = re.search(r"```[^\n]*\n(.*?)```", text, re.DOTALL)
+    return (match.group(1) if match else text).strip()
+
+
+def baue_ui_seite(tag, hinweis):
+    inhalt = tuerchen_inhalt(tag)
+    if inhalt is None:
+        inhalt = (
+            "MUHAHA! Türchen {} fehlt!\n"
+            "Führe zuerst aus: python3 adventskalender.py".format(tag)
+        )
+    ersatz = {
+        "__TAG__": str(tag),
+        "__INHALT__": html.escape(inhalt),
+        "__HINWEIS__": html.escape(hinweis or ""),
+        "__HINWEIS_HIDDEN__": "" if hinweis else "hidden",
+    }
+    seite = UI_HTML_DATEI.read_text(encoding="utf-8")
+    for schluessel, wert in ersatz.items():
+        seite = seite.replace(schluessel, wert)
+    return seite
+
+
+class UIHandler(http.server.BaseHTTPRequestHandler):
+    seite = ""
+
+    def do_GET(self):
+        if self.path != "/":
+            self.send_error(404)
+            return
+        body = UIHandler.seite.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        pass
+
+
+def starte_ui(day_arg):
+    tag, hinweis = bestimme_tag(day_arg)
+    UIHandler.seite = baue_ui_seite(tag, hinweis)
+    url = f"http://localhost:{UI_PORT}"
+    try:
+        server = http.server.HTTPServer(("localhost", UI_PORT), UIHandler)
+    except OSError:
+        print(f"Port {UI_PORT} ist belegt – läuft der Kalender schon? ({url})")
+        raise SystemExit(1)
+    print(f"Adventskalender-UI läuft auf {url} (Türchen {tag}) – Strg+C zum Beenden.")
+    webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nAdventskalender-UI beendet.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Der krasseste Adventskalender")
     parser.add_argument("-d", "--delete", action="store_true", help="Löscht alle 24 Türchen.")
     parser.add_argument("-k", "--kilometer", type=int, default=100, help="Gesamtkilometer (Standard: 100).")
     parser.add_argument("-r", "--ruhetage", type=int, default=6, help="Anzahl Ruhetage (Standard: 6).")
+    parser.add_argument("--ui", action="store_true", help="Öffnet die Lootbox-UI auf Port 3000 im Browser.")
+    parser.add_argument("--day", type=int, default=None, help="Türchen 1–24 statt des aktuellen Tags anzeigen (nur mit --ui).")
     args = parser.parse_args()
-    if args.delete:
+    if args.ui:
+        starte_ui(args.day)
+    elif args.delete:
         tuerchen_loeschen()
     else:
         ruhetage = max(0, min(23, args.ruhetage))

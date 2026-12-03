@@ -26,3 +26,5 @@ python3 adventskalender.py -d # alle Türchen löschen
 | `-k` / `--kilometer` | `100` | Gesamtkilometer auf 24 Tage verteilen |
 | `-r` / `--ruhetage` | `6` | Ruhetage (`0`–`23`), möglichst ohne Doppel-Ruhetage |
 | `-d` / `--delete` | `false` | `1.md` bis `24.md` wegräumen |
+| `--ui` | `false` | Lootbox-UI auf `http://localhost:3000` im Standardbrowser öffnen |
+| `--day` | aktueller Dezember-Tag | Türchen `1`–`24` statt des heutigen Tags anzeigen (nur mit `--ui`) |
